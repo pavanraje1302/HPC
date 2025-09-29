@@ -1,0 +1,148 @@
+Setup Hostname:
+(On each Vm)
+sudo hostnamectl set-hostname master    # (on master VM)
+sudo hostnamectl set-hostname node1     # (on worker 1)
+sudo hostnamectl set-hostname node2     # (on worker 2)
+
+
+Edit /etc/hosts on all three VMs:
+sudo vim /etc/hosts
+
+Add these lines at the bottom (use your actual IPs):
+192.168.1.10 master
+192.168.1.11 node1
+192.168.1.12 node2
+
+save & exit
+
+Update & Install Basics:
+Run on All three
+
+sudo apt update && sudo apt upgrade -y
+sudo apt install build-essential vim ssh net-tools -y
+
+Setup Passwordless SSH:
+Run on on Master
+ssh-keygen -t rsa   # press Enter for all
+ssh-copy-id node1
+ssh-copy-id node2
+
+Test:
+ssh node1 hostname
+ssh node2 hostname
+
+
+Install & Configure MUNGE:
+On the all three
+sudo apt install munge libmunge-dev libmunge2 -y
+
+Only Master Node
+sudo create-munge-key
+sudo chown munge:munge /etc/munge/munge.key
+sudo chmod 400 /etc/munge/munge.key
+
+
+Copy to Worker nodes
+scp /etc/munge/munge.key node1:/etc/munge/
+scp /etc/munge/munge.key node2:/etc/munge/
+
+
+Start sevices on all three
+sudo systemctl enable munge
+sudo systemctl start munge
+
+
+Test
+munge -n | unmunge
+munge -n | ssh node1 unmunge
+
+Install MariaDB (only on master):
+sudo apt install mariadb-server mariadb-client -y
+sudo mysql_secure_installation
+
+Then Create to DB
+sudo mysql -u root -p
+
+inside MySQL
+
+CREATE DATABASE slurm_acct_db;
+CREATE USER 'slurm'@'%' IDENTIFIED BY 'slurm_pass';
+GRANT ALL PRIVILEGES ON slurm_acct_db.* TO 'slurm'@'%';
+FLUSH PRIVILEGES;
+EXIT;
+
+
+Install SLURM:
+on all three
+sudo apt install slurm-wlm slurmdbd -y
+
+Configure slurm
+edit all three
+sudo vim /etc/slurm-llnl/slurm.conf
+
+Paste this
+ClusterName=demo
+SlurmctldHost=master
+MpiDefault=none
+ProctrackType=proctrack/pgid
+ReturnToService=2
+SlurmctldTimeout=300
+SlurmdTimeout=300
+SlurmSchedLogLevel=3
+
+# Accounting
+AccountingStorageType=accounting_storage/slurmdbd
+AccountingStorageHost=master
+AccountingStoragePass=slurm_pass
+AccountingStorageUser=slurm
+JobAcctGatherType=jobacct_gather/linux
+JobAcctGatherFrequency=30
+
+# Nodes
+NodeName=node1 CPUs=2 State=UNKNOWN
+NodeName=node2 CPUs=2 State=UNKNOWN
+PartitionName=normal Nodes=node1,node2 Default=YES MaxTime=INFINITE State=UP
+
+save & exit
+
+Configure slurmdbd (master only):
+sudo nano /etc/slurm-llnl/slurmdbd.conf
+
+paste this
+AuthType=auth/munge
+DbdHost=master
+DbdPort=6819
+SlurmUser=slurm
+DebugLevel=3
+StorageType=accounting_storage/mysql
+StorageHost=localhost
+StoragePass=slurm_pass
+StorageUser=slurm
+StorageLoc=slurm_acct_db
+
+permission
+sudo chown slurm:slurm /etc/slurm-llnl/slurmdbd.conf
+sudo chmod 600 /etc/slurm-llnl/slurmdbd.conf
+
+Start Services
+on master
+sudo systemctl enable slurmdbd
+sudo systemctl start slurmdbd
+sudo systemctl enable slurmctld
+sudo systemctl start slurmctld
+
+on worker node
+sudo systemctl enable slurmd
+sudo systemctl start slurmd
+
+
+Test Cluster
+on master
+sinfo
+scontrol show nodes
+
+You should see node1 and node2 listed.
+
+
+
+
