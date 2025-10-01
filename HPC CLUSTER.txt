@@ -110,7 +110,7 @@ sudo apt install -y slurm-wlm slurmdbd
 
 On master:
 
-sudo nano /etc/slurm-llnl/slurm.conf
+sudo vim /etc/slurm-llnl/slurm.conf
 
 
 Paste:
@@ -194,4 +194,5 @@ srun -N2 hostname
 ✅ Expected:
 
 master
+
 node
